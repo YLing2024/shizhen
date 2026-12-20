@@ -10,6 +10,7 @@
     <meta name="theme-color" content="#f6f4ee">
     <link rel="icon" href="<?= sz_asset('favicon.svg') ?>" type="image/svg+xml">
     <link rel="stylesheet" href="<?= sz_asset('app.css') ?>">
+    <link rel="stylesheet" href="<?= sz_asset('pages.css') ?>">
 </head>
 <body class="site <?= htmlspecialchars($bodyClass, ENT_QUOTES, 'UTF-8') ?>">
 <a class="skip" href="#main">跳到内容</a>
