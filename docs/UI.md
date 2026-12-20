@@ -27,7 +27,7 @@
 | 方法 | 说明 |
 |---|---|
 | `SZ.el(tag, props, children)` | 创建元素；`text` 走 `textContent`，`on*` 绑定监听器，不拼 `innerHTML` |
-| `SZ.api(path, {method, body, headers})` | 同源 `fetch`，校验 JSON 与重定向；网关把请求弹到 HTML 登录页或返回 401 时抛 `AuthError`，其余错误带 `status` 与服务端消息 |
+| `SZ.api(path, {method, body, headers})` | 同源 `fetch`，校验 JSON 与重定向；登录重定向/HTML 响应或 JSON 401（会话过期或未登录）时抛 `AuthError`，其余错误带 `status` 与服务端消息 |
 | `SZ.copyText(text)` | 优先 `navigator.clipboard`（安全上下文），降级 textarea/execCommand；返回 Promise |
 | `SZ.toast(msg, kind)` | 底部提示，默认 2.2s，`kind='error'` 为 3.2s + 危险色 + `aria-live=assertive` |
 | `SZ.fmtBytes/Date/Duration` | 二进制单位、`YYYY-MM-DD HH:mm`（本地时区）、`m:ss` / `h:mm:ss` |
@@ -35,9 +35,11 @@
 
 ## 页面入口与导航
 
-- `/` 与 `/upload` 都渲染上传页：`bodyClass=page-upload`、`active=upload`、脚本 `upload.js`，并注入当前登录用户；未通过身份校验时渲染 403 `forbidden` 页。
-- `/admin` 渲染管理页：`bodyClass=page-admin`、`active=admin`、脚本 `admin.js`；未通过身份校验时渲染 403 `forbidden` 页。
+- `/` 与 `/upload` 都渲染上传页：`bodyClass=page-upload`、`active=upload`、脚本 `upload.js`，并注入当前登录用户；未登录时 `302` 到 `/login?next=<原相对路径>`。
+- `/admin` 渲染管理页：`bodyClass=page-admin`、`active=admin`、脚本 `admin.js`；未登录同样 `302 /login?next=%2Fadmin`。
 - 顶部导航只有「上传」（`/`）与「管理」（`/admin`），当前页带 `aria-current=page`；原公开首页与对应导航项已下线。
+- 头部登录链接统一指向 `/login`；已登录时显示当前用户与退出链接：`oidc` 模式为 `/logout`（单站退出，删本地会话并清 `sz_session` Cookie，不调用全局 end_session），`gateway` 兼容模式为 `/_auth/logout`（或配置的 `logout_url`）。
+- `GET /login` 在 `oidc` 模式 `302` 到认证中心（`gateway` 模式 `302` 到 `/_auth/login`）；`GET /oidc/callback` 成功后回到 `next` 指定的站内相对路径（非法 `next` 回退 `/`），失败显示简单 401 HTML 错误页，不展示 token/堆栈。
 
 ## 上传 `/` 与 `/upload`（`assets/upload.js`）
 
@@ -49,7 +51,7 @@
   3. `POST /api/admin/upload/init` 拿 `upload_id` 与 `chunk_size`。
   4. 顺序 `POST /api/admin/upload/chunk?upload_id=..&index=..`（`FormData.chunk`）：网络错误/5xx/429/408 自动指数退避重试最多 4 次；409 带 `expected_index` 时按 `expected_index * chunk_size` 续传；401/302/HTML 响应视为登录过期。
   5. `POST /api/admin/upload/finish` 传 `poster/width/height/duration`。
-  6. 完成态显示缩略图（GIF 回退原图；视频无封面显示 VIDEO 占位）、可点链接、复制链接、去管理；失败显示原因与「重试」按钮，登录过期额外提供 `/_auth/login`。
+  6. 完成态显示缩略图（GIF 回退原图；视频无封面显示 VIDEO 占位）、可点链接、复制链接、去管理；链接文本与 `href` 使用接口返回的 `item.url`，复制链接逻辑不变；失败显示原因与「重试」按钮，登录过期额外提供 `/login?next=<当前页面>` 重新登录链接。
 - 重试保留已有会话，不必从头重传；成功或 `400/413/415` 后清除会话。
 
 ## 管理 `/admin`（`assets/admin.js`）
@@ -59,7 +61,7 @@
   - 操作：复制链接（绝对 URL，sticky clipboard 降级）、打开原图（新标签）、删除。
   - 删除：点删除 → `#confirm` 弹窗二次确认（`role=dialog`、焦点限制在弹窗、Esc/背景取消、默认聚焦取消）→ `POST /api/admin/delete` → 用响应里的 `stats` 更新统计、移除该行、调整 offset/加载更多/空态；失败 toast。
   - 空态 `#admin-empty`；「继续加载」`#admin-more`；请求失败不会误显示空态。
-  - 登录过期（`AuthError`）：显示 `#admin-notice` 内联提示与「重新登录」链接，并弹出错误 toast。
+  - 登录过期（`AuthError`，如 API 返回 401）：显示 `#admin-notice` 内联提示与 `/login?next=%2Fadmin` 重新登录链接，并弹出错误 toast。
 - 小于 860px 时隐藏类型/大小/时间三列，仅保留缩略图、名称、操作；420px 以下进一步收紧按钮与间距。
 
 ## 可访问性与响应式
@@ -76,7 +78,8 @@
 ## 视图与数据注入
 
 - `lib/bootstrap.php` 的 `sz_render($view, $vars)`：注入 `pageTitle/active/user/scripts/bodyClass/status`，其余变量 `extract` 给视图；视图名限定小写字母并存在性检查，避免路径穿越。
-- 受保护页面（`/`、`/upload`、`/admin`）先 `sz_user()` 校验（含源站令牌），失败渲染 `forbidden`（HTTP 403）。
+- 受保护页面（`/`、`/upload`、`/admin`）先经 `sz_require_page_user()` 判定：`oidc` 模式优先本地会话 Cookie（`sz_session`，HttpOnly/SameSite=Lax/Path=/，HTTPS 下 Secure），兼容配置了 `origin_token` 的合法网关头；失败 `302 /login?next=...`。
+- 未登录 API `/api/*` 返回 401 JSON（`SZ.api` 转为 `AuthError`）。
 - 所有视图文件头部有 `defined('SHIZHEN')` 守卫，直接请求不会输出模板片段。
 - `sz_asset($path)` 生成 `/assets/<file>?v=<mtime>` 缓存破坏；仅允许 `[A-Za-z0-9._-]` 文件名。
 - 页面 HTML 中用户可控值只用 `htmlspecialchars(..., ENT_QUOTES, 'UTF-8')` 或由 JS `textContent` 注入。

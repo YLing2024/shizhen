@@ -6,43 +6,43 @@
 
 ## 认证模式
 
-生产部署位于反向代理之后，代理负责登录并注入身份头：
+应用支持两种认证模式，由 `auth_mode` 配置（环境变量 `SHIZHEN_AUTH_MODE` 覆盖）：`oidc`（默认，直连标准 OIDC 登录）与 `gateway`（旧反向代理头认证，只用头、无本地会话）。生产直连使用 `oidc`；旧网关在 DNS 切换前仍可兼容访问。
+
+### 本地会话（oidc 模式）
+
+- `GET /login` 发起标准 OIDC Authorization Code + PKCE(S256) 流程，`state` / `nonce` / `code_verifier` 保存在独立 PHP 会话 Cookie（`sz_oidc`，HttpOnly、SameSite=Lax、Path=/，HTTPS 或配置强制时 Secure）。
+- `GET /oidc/callback` 严格校验 state、用授权码和 `code_verifier` 换取 token，并验证 `id_token`：ES256 签名（公钥来自 `/jwks.json`，缓存到 `data/oidc-jwks.json`，过期或未知 kid 时重取）、`iss`、`aud`（含 `azp` 约束）、`exp`（60 秒时钟偏差）、`nonce` 与可选 `allowed_subjects`。失败返回 401 简单错误页并写固定服务端日志（不回显 token/堆栈）。
+- 成功后生成 32 字节随机令牌，仅把 SHA-256 哈希写入 SQLite `sessions` 表（登录时清理过期行），Set-Cookie `sz_session`（名称可配）：`HttpOnly`、`SameSite=Lax`、`Path=/`、默认 7 天过期；HTTPS 自动 `Secure`（`session_cookie_secure` 可覆盖测试/特殊代理）。
+- `GET /logout` 删除本地会话行、清除 Cookie 并 `302` 到 `/login`；不调用认证中心的全局 `end_session`，保持单站退出语义。
+
+### 网关头兼容（gateway / 双模式）
 
 | 头 | 来源 | 必需性 |
 |---|---|---|
-| `X-Auth-User` | 前置网关/代理注入（单个用户名，≤128 字节，无控制字符） | 所有 `/api/items`、`/api/admin/*` 与受保护页面必需 |
+| `X-Auth-User` | 前置网关/代理注入（单个用户名，≤128 字节，无控制字符） | 所有 `/api/items`、`/api/admin/*` 与受保护页面需要身份时必需 |
 | `X-Shizhen-Origin` | 前置代理按共享密钥注入 | 配置了 `origin_token` 时必需 |
 
-`origin_token` 的配置来源（优先级从高到低）：
-
-1. 环境变量 `SHIZHEN_ORIGIN_TOKEN`（容器/CI 注入）；
-2. `lib/config.local.php` 返回数组里的 `'origin_token' => '<token>'`；
-3. 都没有时为空字符串（未配置）。
-
-判定顺序与失败语义：
-
-1. 缺少或格式非法的 `X-Auth-User` → `401 {"ok":false,"error":"authentication required"}`。
-2. 已配置 `origin_token`，但 `X-Shizhen-Origin` 缺失或不匹配（用 `hash_equals` 比较）→ `403 {"ok":false,"error":"invalid gateway token"}`。
-3. 两者通过 → 放行。用户名只用于页面展示，不写入数据模型。
-4. `origin_token` 为空时只校验第 1 条——**仅限本地开发或源站不可直连的场景**；生产必须配置随机长串，防止绕过网关直连共享主机并伪造 `X-Auth-User`。
-
-受保护页面（`/`、`/upload`、`/admin`）在 PHP 侧重复校验；失败渲染 403 页面，不泄露内部信息。
-**公开路由**：`/i/`、`/t/` 与静态资源（`/assets/*`、`/favicon.ico` 跳转）；媒体路由不读取也不要求上述两个头。
+- `oidc` 模式判定顺序：优先本地会话 Cookie；会话无效时尝试网关兼容头。`gateway` 模式只接受网关头，不读取或创建本地会话。
+- 网关头只有在 `origin_token` 非空且 `X-Shizhen-Origin` 合法（`hash_equals` 比较）时才可信；`origin_token` 为空时裸 `X-Auth-User` 一律忽略（API 401、页面 302）。`origin_token` 配置优先级：`SHIZHEN_ORIGIN_TOKEN` > `lib/config.local.php` > 空字符串。
+- 失败语义：
+  - JSON API（`/api/*`）：缺少合法会话/网关头，或仅有被忽略的裸 `X-Auth-User` → `401 {"ok":false,"error":"authentication required"}`；已配置 `origin_token`、带了 `X-Auth-User` 但 `X-Shizhen-Origin` 缺失或不匹配 → `403 {"ok":false,"error":"invalid gateway token"}`。
+  - 受保护页面（`/`、`/upload`、`/admin`）：未登录 → `302` 到 `/login?next=<URL 编码的原相对路径>`；`next` 只接受站内相对路径（拒绝绝对 URL、`//host`、反斜杠、控制字符与编码绕过，非法值回退 `/`）。
+- **公开路由**：`/i/`、`/t/` 与静态资源（`/assets/*`、`/favicon.ico` 跳转）；公开媒体路由不读取也不要求会话或身份头。
 
 所有写接口（`POST`）额外校验 `Origin` 与请求 `Host` 同源（同时兼容默认 80/443 端口）：
 
 - `Origin: null`、跨域或格式错误 → `403 {"ok":false,"error":"cross-origin request rejected"}`；
 - 缺少 `Origin`（curl、同源表单/导航）允许通过；
-- 反代必须保留原始 `Host` 头，否则同源校验会失败（见 README 部署示例）。
+- 直连或反代必须保留原始 `Host` 头，否则同源校验会失败（见 README 部署示例）。
 
 ## 错误码
 
 | HTTP | 含义（典型 `error`） | 常见位置 |
 |---|---|---|
 | 400 | 参数缺失/非法（`name and size are required`、`bad upload reference`、`chunk missing`、`chunk length mismatch`、`invalid limit`） | 所有 JSON 接口 |
-| 401 | 缺少或非法身份头（`authentication required`） | `/api/items`、`/api/admin/*` |
-| 403 | 网关令牌不匹配（`invalid gateway token`）或跨域 POST（`cross-origin request rejected`） | `/api/items`、管理接口 |
-| 404 | 资源不存在（`not found`、`upload session not found`）或未知 `/api/*`（`not found`） | 所有接口 |
+| 401 | 未登录、会话过期/不存在或仅有不可信裸 `X-Auth-User`（`authentication required`）；OIDC 回调验证失败返回简单错误页 | `/api/items`、`/api/admin/*`、页面与 `/oidc/callback` |
+| 403 | 网关令牌缺失/不匹配（`invalid gateway token`）、跨域 POST（`cross-origin request rejected`）；gateway 模式回调/登录不可用 | `/api/items`、管理接口 |
+| 404 | 资源不存在（`not found`、`upload session not found`）或未知 `/api/*`（`not found`） | 所有接口、媒体路由 |
 | 405 | 方法不允许，带 `Allow` 头（`method not allowed`） | 所有 JSON 接口 |
 | 409 | 分片乱序（`expected_index`、`received`）或文件未传完（`received`、`expected`） | chunk / finish |
 | 413 | 单文件超过 `SZ_MAX_UPLOAD`、单片超过 PHP 限制或图片像素积超过 `SZ_MAX_PIXELS` | init / chunk / finish |
@@ -55,13 +55,13 @@
 
 ---
 
-## 管理接口（需要身份头）
+## 管理接口（需要登录）
 
-以下请求都必须带 `-H 'X-Auth-User: <user>'`；生产还需 `-H 'X-Shizhen-Origin: <token>'`。所有写接口按上述规则校验 `Origin`。
+以下请求需要本地会话 Cookie（例如 `-b 'sz_session=<token>'`），或在配置了 `origin_token` 时使用 `-H 'X-Auth-User: <user>' -H 'X-Shizhen-Origin: <token>'` 兼容访问。所有写接口按上述规则校验 `Origin`。
 
 ### `GET /api/items`
 
-鉴权：`X-Auth-User` + 配置时的 `X-Shizhen-Origin`。按 `created_at DESC, id DESC` 返回管理页列表。
+鉴权：本地会话 Cookie，或网关 `X-Auth-User` + 配置时的 `X-Shizhen-Origin`。按 `created_at DESC, id DESC` 返回管理页列表。
 
 查询参数：
 
@@ -123,7 +123,7 @@ curl -s 'https://img.example.com/api/items?limit=20&offset=0' \
 
 ### `GET /api/admin/stats`
 
-鉴权：`X-Auth-User` + 配置时的 `X-Shizhen-Origin`。
+鉴权：本地会话 Cookie，或网关 `X-Auth-User` + 配置时的 `X-Shizhen-Origin`。
 参数：无。
 
 成功 `200`：
@@ -157,7 +157,7 @@ curl -s 'https://img.example.com/api/admin/stats' \
 
 ### `POST /api/admin/upload/init`
 
-鉴权：身份头 + `Origin`（若浏览器发送）。
+鉴权：本地会话 Cookie 或网关身份头 + `Origin`（若浏览器发送）。
 开始一个上传会话，请求体 JSON（读取上限 2 MiB）：
 
 | 字段 | 位置 | 类型 | 必填 | 默认 | 校验 / 说明 |
@@ -201,7 +201,7 @@ curl -s -X POST 'https://img.example.com/api/admin/upload/init' \
 
 ### `POST /api/admin/upload/chunk?upload_id=<id>&index=<n>`
 
-鉴权：身份头 + `Origin`（若浏览器发送）。
+鉴权：本地会话 Cookie 或网关身份头 + `Origin`（若浏览器发送）。
 上传第 `index` 片（从 0 起），`multipart/form-data`，文件字段名 `chunk`。
 
 | 名称 | 位置 | 类型 | 必填 | 说明 |
@@ -232,7 +232,7 @@ curl -s -X POST 'https://img.example.com/api/admin/upload/chunk?upload_id=<id>&i
 
 ### `GET /api/admin/upload/status?upload_id=<id>`
 
-鉴权：身份头（配置时的源站令牌也需合法）。用于客户端失败重试/断点续传前查询真实进度。
+鉴权：本地会话 Cookie 或网关身份头（配置时的源站令牌也需合法）。用于客户端失败重试/断点续传前查询真实进度。
 
 | 名称 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
@@ -265,7 +265,7 @@ curl -s 'https://img.example.com/api/admin/upload/status?upload_id=<id>' \
 
 ### `POST /api/admin/upload/finish`
 
-鉴权：身份头 + `Origin`（若浏览器发送）。
+鉴权：本地会话 Cookie 或网关身份头 + `Origin`（若浏览器发送）。
 请求体 JSON：
 
 | 字段 | 位置 | 类型 | 必填 | 默认 | 说明 |
@@ -323,7 +323,7 @@ curl -s -X POST 'https://img.example.com/api/admin/upload/finish' \
 
 ### `POST /api/admin/delete`
 
-鉴权：身份头 + `Origin`（若浏览器发送）。
+鉴权：本地会话 Cookie 或网关身份头 + `Origin`（若浏览器发送）。
 请求体 JSON：`{"id":"f9jmHtZK3f"}`（`id` 必须为 6–32 位字母数字，否则按不存在处理 → 404）。
 
 成功 `200`：
@@ -353,6 +353,8 @@ curl -s -X POST 'https://img.example.com/api/admin/delete' \
 
 ## 媒体服务
 
+媒体路由无需登录即可访问；上传后的文件固定为公开链接。
+
 ### `GET|HEAD /i/<id>.<ext>`
 
 鉴权：无（公开）。返回原始文件（图片或视频）。
@@ -372,11 +374,11 @@ curl -s -O -J 'https://img.example.com/i/f9jmHtZK3f.png?dl=1'
 
 ### `GET|HEAD /t/<id>`
 
-鉴权：无（公开）。返回缩略图或视频封面：
+鉴权：无（公开）。返回缩略图或视频封面。
 
 - 图片：存在缩略图（WebP/JPEG）则返回它；否则回退原图（例如 GIF）；均无则 404。
 - 视频：返回客户端生成并保存的 JPEG 封面；无封面 → 404。
-- 响应头带 `Accept-Ranges`、`Content-Length`、不可变缓存与 `nosniff`；同样支持 `HEAD` 与 `416`。
+- 响应头带 `Accept-Ranges`、`Content-Length`、`Cache-Control: public, max-age=31536000, immutable` 与 `nosniff`；同样支持 `HEAD` 与 `416`。
 
 ---
 
@@ -384,13 +386,18 @@ curl -s -O -J 'https://img.example.com/i/f9jmHtZK3f.png?dl=1'
 
 | 方法 | 路径 | 行为 / 鉴权 |
 |---|---|---|
-| GET/HEAD | `/` | 上传页；缺少合法身份头 → 403 `forbidden` 页面 |
-| GET/HEAD | `/upload` | 上传页（与 `/` 相同）；缺少合法身份头 → 403 `forbidden` 页面 |
-| GET/HEAD | `/admin` | 管理页；缺少合法身份头 → 403 `forbidden` 页面 |
+| GET/HEAD | `/login` | OIDC 模式：生成 state/nonce/PKCE 并 `302` 到认证中心 authorize 端点；`gateway` 模式：`302` 到 `/_auth/login` |
+| GET/HEAD | `/oidc/callback` | OIDC 回调：校验 state 与授权码换 token、验证 id_token、创建本地会话并 `302` 到安全的 `next`；任何失败返回 `401` 简单 HTML 错误页（不泄露细节，仅写服务端固定日志） |
+| GET/HEAD | `/logout` | 删除本地会话行、清除 `sz_session` Cookie；OIDC 模式 `302` 到 `/login`，gateway 模式 `302` 到配置的退出地址（默认 `/_auth/logout`） |
+| GET/HEAD | `/` | 上传页；未登录 → `302 /login?next=%2F` |
+| GET/HEAD | `/upload` | 上传页（与 `/` 相同）；未登录 → `302 /login?next=%2Fupload` |
+| GET/HEAD | `/admin` | 管理页；未登录 → `302 /login?next=%2Fadmin` |
 | GET/HEAD | `/favicon.ico` | `301` 到 `/assets/favicon.svg` |
 | GET/HEAD | `/assets/*` | 静态资源（由 Web 服务器直接提供；不存在则 404） |
 | 其他方法 | 页面路径 | `405` + `Allow: GET, HEAD` |
 | GET/HEAD | 未知路径 | 404 `notfound` 页面 |
+
+`/login`、`/oidc/callback`、`/logout` 不需要已登录，均为 GET/HEAD。`next` 参数只允许站内相对路径，危险值回退到 `/`。
 
 `/lib/`、`/data/` 由 nginx（以及 Apache `.htaccess` 与测试路由）拒绝，不会进入 PHP 路由。页面响应带 CSP：
 
@@ -438,13 +445,38 @@ SQLite 文件：`data/host.sqlite`。连接设置：`busy_timeout=10000` ms、`j
 | `received` | INTEGER | 最近一次成功写入的字节数（展示用；实际以临时文件大小为准） |
 | `created_at` | INTEGER | Unix 秒；早于 `now - SZ_TMP_TTL` 的会话在下次 init 时回收 |
 
+### `sessions`
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `token_hash` | TEXT PK | 会话令牌的 SHA-256 十六进制摘要（64 字符）；明文令牌只存在于 Cookie |
+| `user` | TEXT | 登录用户标识（优先 `preferred_username`，其次 `name`，最后 `sub`） |
+| `display` | TEXT | 页面展示名称（当前与 `user` 相同） |
+| `created_at` | INTEGER | Unix 时间戳（秒，UTC） |
+| `expires_at` | INTEGER | 过期时间（Unix 秒）；默认 `created_at + 604800`（7 天），登录时删除 `expires_at <= now` 的行 |
+
+索引：`idx_sessions_expires (expires_at)`。
+
 ## 可配置项
 
 `lib/config.local.php`（返回数组，git 忽略；模板见 `lib/config.local.example.php`）：
 
 | 键 | 默认 | 说明 |
 |---|---|---|
-| `origin_token` | `''` | 与反代 `X-Shizhen-Origin` 比对；空则只校验 `X-Auth-User` |
+| `origin_token` | `''` | 与反代 `X-Shizhen-Origin` 比对；为空时任何模式下都不信任裸 `X-Auth-User` |
+| `auth_mode` | `oidc` | `oidc`（标准 OIDC + 本地会话，兼容合法网关头）或 `gateway`（只用网关头，无本地会话） |
+| `logout_url` | `''` | 可选退出链接覆盖；空时 `oidc` 用 `/logout`，`gateway` 用 `/_auth/logout` |
+| `session_cookie` | `sz_session` | 本地会话 Cookie 名称（字母数字下划线连字符，1–64 字符） |
+| `session_ttl` | `604800` | 本地会话有效期（秒，默认 7 天，1 秒–10 年） |
+| `session_cookie_secure` | `null` | `null` 按请求协议自动（HTTPS 才 Secure）；可设 `true`/`false` 覆盖 |
+| `oidc.issuer` | `''` | 认证中心 issuer（示例 `https://auth.example.test`） |
+| `oidc.client_id` | `''` | 已注册客户端 ID |
+| `oidc.client_secret` | `''` | 客户端密钥（只放本地配置/环境变量，禁止入库） |
+| `oidc.redirect_uri` | `''` | 回调地址（站点根 `/oidc/callback`） |
+| `oidc.post_logout_redirect_uri` | `''` | 认证中心登记的回跳地址；本地退出不调用全局 end_session |
+| `oidc.allowed_subjects` | `[]` | 允许登录的 `sub` 列表；空数组表示允许任何通过认证的用户 |
+| `oidc.scopes` | `openid profile` | 授权 scope（一般无需修改） |
+| `oidc.jwks_ttl` | `3600` | JWKS 文件缓存秒数；未知 kid 会强制重取 |
 | `title` | `拾帧` | 品牌名（预留） |
 
 环境变量（测试/容器/本地覆盖；非法值回退默认，不做越界放宽）：
@@ -458,5 +490,15 @@ SQLite 文件：`data/host.sqlite`。连接设置：`busy_timeout=10000` ms、`j
 | `SHIZHEN_MAX_PIXELS` | 60000000 | 1–100000000 |
 | `SHIZHEN_TMP_TTL` | 86400 | 60–2592000 秒 |
 | `SHIZHEN_ORIGIN_TOKEN` | — | 覆盖 `origin_token` |
+| `SHIZHEN_AUTH_MODE` | `oidc` | `oidc` 或 `gateway` |
+| `SHIZHEN_SESSION_TTL` | `604800` | 1–315360000 秒 |
+| `SHIZHEN_SESSION_COOKIE` | `sz_session` | 覆盖会话 Cookie 名 |
+| `SHIZHEN_SESSION_COOKIE_SECURE` | 自动 | `1/0` 或 `true/false` 覆盖 Secure 判定 |
+| `SHIZHEN_OIDC_ISSUER` | — | 覆盖 `oidc.issuer` |
+| `SHIZHEN_OIDC_CLIENT_ID` | — | 覆盖 `oidc.client_id` |
+| `SHIZHEN_OIDC_CLIENT_SECRET` | — | 覆盖 `oidc.client_secret` |
+| `SHIZHEN_OIDC_REDIRECT_URI` | — | 覆盖 `oidc.redirect_uri` |
+| `SHIZHEN_OIDC_POST_LOGOUT_REDIRECT_URI` | — | 覆盖 `oidc.post_logout_redirect_uri` |
+| `SHIZHEN_OIDC_ALLOWED_SUBJECTS` | — | 逗号分隔的允许 `sub` 列表（空字符串表示允许任意用户） |
 
-并发上限固定为 16 个进行中上传会话（`SZ_MAX_PENDING`）。
+并发上限固定为 16 个进行中上传会话（`SZ_MAX_PENDING`）。出站 OIDC 请求优先使用 `curl` 扩展（生产要求），缺失时仅在开发环境回退到 PHP stream（受 `allow_url_fopen` 影响）。
