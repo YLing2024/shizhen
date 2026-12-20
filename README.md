@@ -171,7 +171,7 @@ make test        # 单元测试 + PHP 内置 server 真实 HTTP 集成测试
 make check       # lint + docs-check + test，全部退出码 0
 ```
 
-- 测试不需要外网、真实域名或真实 php.ini 上传上限：内置 server 使用 `-d upload_max_filesize` 等临时参数，媒体夹具由 GD 在测试里生成，默认分片 1 KiB、端口 `18080`（可用 `SHIZHEN_TEST_PORT` 覆盖），数据写在系统临时目录并在结束时清理子进程与临时文件。
+- 测试不需要外网、真实域名或真实 php.ini 上传上限：内置 server 使用 `-d upload_max_filesize` 等临时参数，媒体夹具由 GD 在测试里生成，测试使用 1–8 KiB 小分片，端口默认 `18080` 或随机高位端口（可用 `SHIZHEN_TEST_PORT` / `SHIZHEN_PORT` 指定），数据写在系统临时目录并在结束时清理子进程与临时文件。
 - 集成测试覆盖：鉴权 401/403、公开接口免鉴权、Origin 校验、init→多片→status→finish→列表→原图/缩略图→Range 206/416→HEAD/下载→删除、伪造媒体/后缀不符/超大像素/超配额/乱序分片/最后一片幂等重传、视频封面失败不阻断、in-flight 配额计入。
 - 文档机检脚本 `scripts/check-api-docs.php` 提取 `lib/api.php` 的 `if ($path === ...)` 路由表并与 `docs/API.md` 的端点标题双向比对，任何一边缺漏都会非零退出。
 - 详细接口见 [docs/API.md](docs/API.md)，页面/脚本/无障碍约定见 [docs/UI.md](docs/UI.md)。
@@ -201,7 +201,7 @@ assets/
   logo.svg / favicon.svg  标志与站点图标
 docs/                     API.md、UI.md
 scripts/check-api-docs.php 文档路由机检
-tests/                    lib/http/unit/integration/run/router
+tests/                    lib、http_lib、router、unit、integration、http 与 run
 data/                     运行时生成（git 忽略）
 ```
 

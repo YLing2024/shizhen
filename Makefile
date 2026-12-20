@@ -16,9 +16,11 @@ lint:
 		| xargs -0 -r -n1 $(NODE) --check
 	@echo "lint ok"
 
-# Unit tests plus all real-HTTP end-to-end suites (temporary data dir + local server).
+# Unit tests plus real-HTTP end-to-end suites (temporary data dir + local server).
 test:
-	$(PHP) tests/run.php
+	$(PHP) tests/unit.php
+	$(PHP) tests/integration.php
+	$(PHP) tests/http.php
 
 # docs/API.md route parity with lib/api.php.
 docs-check:
