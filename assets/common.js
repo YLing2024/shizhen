@@ -116,8 +116,8 @@
 
     /**
      * Same-origin JSON API helper.
-     * Treats a gateway redirect/login HTML response or a JSON 401 as
-     * AuthError; all other failures become Error with the server message.
+     * Treats a login redirect/HTML response or a JSON 401 as AuthError;
+     * all other failures become Error with the server message.
      */
     function api(path, opts) {
         opts = opts || {};

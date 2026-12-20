@@ -1,5 +1,5 @@
 /* Admin page: storage stats, paginated item list and guarded deletion.
- * Handles gateway/session expiry (AuthError) with an inline re-login prompt.
+ * Handles session/gateway expiry (AuthError) with an inline re-login prompt.
  * All item fields are rendered with textContent (never innerHTML). */
 (function () {
     'use strict';

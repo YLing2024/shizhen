@@ -4,8 +4,9 @@
  *
  * nginx rewrites every non-file request to index.php; routing uses the
  * decoded REQUEST_URI path. API paths hand off to lib/api.php, media paths to
- * sz_serve_item(), and HTML pages render views inside the shared chrome.
- * Internal exceptions are logged server-side and returned as generic errors.
+ * sz_serve_item(), auth routes to lib/oidc.php + lib/auth.php, and protected
+ * HTML pages render views inside the shared chrome after a session/header
+ * guard. Internal exceptions are logged server-side and returned generic.
  */
 declare(strict_types=1);
 
@@ -92,7 +93,7 @@ function sz_asset(string $path): string
     return '/assets/' . $path . '?v=' . $ver;
 }
 
-/** Routes a request to API, media, or one of the two HTML pages. */
+/** Routes a request to API, auth, media, or one of the two HTML pages. */
 function sz_dispatch(): void
 {
     $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
@@ -116,6 +117,18 @@ function sz_dispatch(): void
         exit;
     }
 
+    // Auth routes are publicly reachable (no session required); each handler
+    // is responsible for its own state/redirect semantics.
+    if ($path === '/login') {
+        sz_handle_login();
+    }
+    if ($path === '/oidc/callback') {
+        sz_handle_oidc_callback();
+    }
+    if ($path === '/logout') {
+        sz_handle_logout();
+    }
+
     if ($path === '/favicon.ico') {
         header('Location: /assets/favicon.svg', true, 301);
         exit;
@@ -129,29 +142,26 @@ function sz_dispatch(): void
     }
 
     // Both `/` and `/upload` render the upload page; unauthenticated visitors
-    // get the same 403 page as /admin instead of a public listing page.
+    // are sent to /login?next=<relative path> instead of a public listing or
+    // 403 page. /admin uses the same guard.
     if ($path === '/' || $path === '/upload') {
-        $user = sz_user();
-        if ($user === null) {
-            sz_render('forbidden', ['pageTitle' => '需要登录 · 拾帧', 'active' => '', 'scripts' => [], 'status' => 403]);
-        }
+        $query = (string)($_SERVER['QUERY_STRING'] ?? '');
+        $identity = sz_require_page_user($path . ($query !== '' ? '?' . $query : ''));
         sz_render('upload', [
             'pageTitle' => '上传 · 拾帧',
             'active'    => 'upload',
-            'user'      => $user,
+            'user'      => $identity['display'],
             'scripts'   => ['upload.js'],
             'bodyClass' => 'page-upload',
         ]);
     }
     if ($path === '/admin') {
-        $user = sz_user();
-        if ($user === null) {
-            sz_render('forbidden', ['pageTitle' => '需要登录 · 拾帧', 'active' => '', 'scripts' => [], 'status' => 403]);
-        }
+        $query = (string)($_SERVER['QUERY_STRING'] ?? '');
+        $identity = sz_require_page_user($path . ($query !== '' ? '?' . $query : ''));
         sz_render('admin', [
             'pageTitle' => '管理 · 拾帧',
             'active'    => 'admin',
-            'user'      => $user,
+            'user'      => $identity['display'],
             'scripts'   => ['admin.js'],
             'bodyClass' => 'page-admin',
         ]);

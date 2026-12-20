@@ -121,14 +121,14 @@ try {
         t_same(false, json_body($removedList)['ok']);
 
         $home = http_request($port, 'GET', '/');
-        t_same(403, $home['status']);
-        t_contains('需要登录', $home['body']);
-        t_contains('这个页面属于私人管理区', $home['body']);
-        t_assert(!str_contains($home['body'], 'upload.js'), 'forbidden page must not include upload script');
+        t_same(302, $home['status']);
+        t_same('/login?next=%2F', $home['headers']['location'] ?? '');
+        t_assert(!str_contains($home['body'], 'upload.js'), 'login redirect must not include upload script');
 
         $homeAuth = http_request($port, 'GET', '/', ['headers' => auth_headers()]);
         t_same(200, $homeAuth['status']);
         t_contains('拾帧', $homeAuth['body']);
+        t_contains('href="/logout"', $homeAuth['body']);
         t_contains('page-upload', $homeAuth['body']);
         t_contains('upload.js', $homeAuth['body']);
         t_contains('id="drop"', $homeAuth['body']);
@@ -137,8 +137,8 @@ try {
         t_contains('Content-Security-Policy', implode("\n", $homeAuth['headers_raw']));
 
         $uploadPage = http_request($port, 'GET', '/upload');
-        t_same(403, $uploadPage['status']);
-        t_contains('需要登录', $uploadPage['body']);
+        t_same(302, $uploadPage['status']);
+        t_same('/login?next=%2Fupload', $uploadPage['headers']['location'] ?? '');
         $uploadPageAuth = http_request($port, 'GET', '/upload', ['headers' => auth_headers()]);
         t_same(200, $uploadPageAuth['status']);
         t_contains('上传', $uploadPageAuth['body']);

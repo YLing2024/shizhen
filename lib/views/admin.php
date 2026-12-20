@@ -24,7 +24,7 @@
 
 <div id="admin-notice" class="notice" role="alert" hidden>
     <span>登录已过期，请重新登录后再管理。</span>
-    <a class="btn btn-sm" href="/_auth/login">重新登录</a>
+    <a class="btn btn-sm" href="/login?next=%2Fadmin">重新登录</a>
 </div>
 
 <div class="admin-table" id="admin-table">

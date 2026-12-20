@@ -151,7 +151,12 @@
             onclick: function () { rec.retry(); }
         }));
         if (SZ.isAuthError(err)) {
-            rec.actions.appendChild(el('a', { class: 'btn btn-ghost btn-sm', href: '/_auth/login', text: '重新登录' }));
+            var next = (window.location.pathname || '/') + (window.location.search || '');
+            rec.actions.appendChild(el('a', {
+                class: 'btn btn-ghost btn-sm',
+                href: '/login?next=' + encodeURIComponent(next),
+                text: '重新登录'
+            }));
         }
         updateSummary();
     }

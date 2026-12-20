@@ -22,13 +22,15 @@ function find_free_port(int $start): int
 }
 
 /**
- * Starts `php -S 127.0.0.1:<port>` with tests/router.php and an isolated
- * SHIZHEN_DATA_DIR; returns a handle for stop_test_server().
+ * Starts `php -S 127.0.0.1:<port>` with a router script (default
+ * tests/router.php) and an isolated SHIZHEN_DATA_DIR; returns a handle for
+ * stop_test_server().
  *
- * @param array<string, string> $env Extra environment overrides.
+ * @param array<string, string> $env    Extra environment overrides.
+ * @param ?string               $router Optional alternate router script path.
  * @return array{proc: resource, port: int, data: string, log: string}
  */
-function start_test_server(string $root, int $port, array $env): array
+function start_test_server(string $root, int $port, array $env, ?string $router = null): array
 {
     $dataDir = sys_get_temp_dir() . '/shizhen-test-' . bin2hex(random_bytes(5));
     if (!mkdir($dataDir, 0755, true) && !is_dir($dataDir)) {
@@ -52,7 +54,7 @@ function start_test_server(string $root, int $port, array $env): array
         '-d', 'memory_limit=256M',
         '-S', '127.0.0.1:' . $port,
         '-t', $root,
-        $root . '/tests/router.php',
+        $router ?? ($root . '/tests/router.php'),
     ];
     $desc = [
         0 => ['file', '/dev/null', 'r'],

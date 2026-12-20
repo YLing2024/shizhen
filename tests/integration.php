@@ -136,14 +136,17 @@ function run_main_suite(string $root, int $basePort): void
             t_same(false, json_body($r)['ok']);
 
             $r = http_request($port, 'GET', '/');
-            t_same(403, $r['status']);
-            t_contains('403', $r['body']);
-            t_contains('需要登录', $r['body']);
-            t_contains('这个页面属于私人管理区', $r['body']);
+            t_same(302, $r['status']);
+            t_same('/login?next=%2F', $r['headers']['location'] ?? '');
+            t_assert(!str_contains($r['body'], 'upload.js'), 'login redirect must not include upload script');
+            t_assert(!str_contains($r['body'], '这个页面属于私人管理区'), 'old forbidden page should be gone');
 
             $r = http_request($port, 'GET', '/', ['headers' => auth_headers()]);
             t_same(200, $r['status']);
             t_contains('page-upload', $r['body']);
+            t_contains('href="/logout"', $r['body']);
+            t_assert(!str_contains($r['body'], '/_auth/login'), 'legacy login link must be gone');
+            t_assert(!str_contains($r['body'], '/_auth/logout'), 'legacy logout link must be gone in oidc mode');
             t_contains('upload.js', $r['body']);
             t_contains('id="drop"', $r['body']);
             t_contains('拖入文件，或点击选择', $r['body']);
@@ -152,11 +155,12 @@ function run_main_suite(string $root, int $basePort): void
             t_assert(!str_contains($r['body'], '图库'), 'gallery copy must be gone');
 
             $r = http_request($port, 'GET', '/upload');
-            t_same(403, $r['status']);
-            t_contains('需要登录', $r['body']);
+            t_same(302, $r['status']);
+            t_same('/login?next=%2Fupload', $r['headers']['location'] ?? '');
 
             $r = http_request($port, 'GET', '/admin', ['headers' => ['X-Auth-User' => 'tester']]);
-            t_same(403, $r['status']);
+            t_same(302, $r['status']);
+            t_same('/login?next=%2Fadmin', $r['headers']['location'] ?? '');
 
             $r = http_request($port, 'GET', '/upload', ['headers' => auth_headers()]);
             t_same(200, $r['status']);

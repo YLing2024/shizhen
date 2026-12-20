@@ -33,10 +33,10 @@
         </nav>
         <div class="head-end">
             <?php if (!empty($user)): ?>
-                <span class="who" title="已通过单点登录"><?= htmlspecialchars($user, ENT_QUOTES, 'UTF-8') ?></span>
-                <a class="nav-link nav-quiet" href="/_auth/logout">退出</a>
+                <span class="who" title="已登录"><?= htmlspecialchars($user, ENT_QUOTES, 'UTF-8') ?></span>
+                <a class="nav-link nav-quiet" href="<?= htmlspecialchars(sz_logout_url(), ENT_QUOTES, 'UTF-8') ?>">退出</a>
             <?php else: ?>
-                <a class="nav-link nav-quiet" href="/_auth/login">登录</a>
+                <a class="nav-link nav-quiet" href="/login">登录</a>
             <?php endif; ?>
         </div>
     </div>
