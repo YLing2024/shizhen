@@ -96,30 +96,65 @@ try {
         t_same(true, $statsData['ok']);
         t_same(262144, $statsData['stats']['quota']);
 
-        $publicList = http_request($port, 'GET', '/api/public/list');
-        t_same(200, $publicList['status']);
-        t_same(true, json_body($publicList)['ok']);
+        $itemsNoAuth = http_request($port, 'GET', '/api/items');
+        t_same(401, $itemsNoAuth['status']);
+        t_same('authentication required', json_body($itemsNoAuth)['error']);
+
+        $itemsUserOnly = http_request($port, 'GET', '/api/items', [
+            'headers' => ['X-Auth-User' => TEST_USER],
+        ]);
+        t_same(403, $itemsUserOnly['status']);
+        t_same('invalid gateway token', json_body($itemsUserOnly)['error']);
+
+        $items = http_request($port, 'GET', '/api/items', ['headers' => auth_headers()]);
+        t_same(200, $items['status']);
+        $itemsData = json_body($items);
+        t_same(true, $itemsData['ok']);
+        t_same([], $itemsData['items']);
+        t_same(0, $itemsData['total']);
+        t_same(48, $itemsData['limit']);
+        t_same(0, $itemsData['offset']);
+        t_same(false, $itemsData['has_more']);
+
+        $removedList = http_request($port, 'GET', '/api/public/list');
+        t_same(404, $removedList['status']);
+        t_same(false, json_body($removedList)['ok']);
 
         $home = http_request($port, 'GET', '/');
-        t_same(200, $home['status']);
-        t_contains('拾帧', $home['body']);
-        t_contains('Content-Security-Policy', implode("\n", $home['headers_raw']));
+        t_same(403, $home['status']);
+        t_contains('需要登录', $home['body']);
+        t_contains('这个页面属于私人管理区', $home['body']);
+        t_assert(!str_contains($home['body'], 'upload.js'), 'forbidden page must not include upload script');
+
+        $homeAuth = http_request($port, 'GET', '/', ['headers' => auth_headers()]);
+        t_same(200, $homeAuth['status']);
+        t_contains('拾帧', $homeAuth['body']);
+        t_contains('page-upload', $homeAuth['body']);
+        t_contains('upload.js', $homeAuth['body']);
+        t_contains('id="drop"', $homeAuth['body']);
+        t_contains('拖入文件，或点击选择', $homeAuth['body']);
+        t_contains(TEST_USER, $homeAuth['body']);
+        t_contains('Content-Security-Policy', implode("\n", $homeAuth['headers_raw']));
 
         $uploadPage = http_request($port, 'GET', '/upload');
         t_same(403, $uploadPage['status']);
+        t_contains('需要登录', $uploadPage['body']);
         $uploadPageAuth = http_request($port, 'GET', '/upload', ['headers' => auth_headers()]);
         t_same(200, $uploadPageAuth['status']);
         t_contains('上传', $uploadPageAuth['body']);
+        t_contains('page-upload', $uploadPageAuth['body']);
+        t_contains('upload.js', $uploadPageAuth['body']);
+        t_contains('id="drop"', $uploadPageAuth['body']);
 
         $adminPage = http_request($port, 'GET', '/admin', ['headers' => auth_headers()]);
         t_same(200, $adminPage['status']);
         t_contains('管理', $adminPage['body']);
 
-        $badMethod = http_request($port, 'POST', '/api/public/list');
+        $badMethod = http_request($port, 'POST', '/api/items', ['headers' => auth_headers()]);
         t_same(405, $badMethod['status']);
         t_contains('GET', $badMethod['headers']['allow'] ?? '');
 
-        $badLimit = http_request($port, 'GET', '/api/public/list?limit=0');
+        $badLimit = http_request($port, 'GET', '/api/items?limit=0', ['headers' => auth_headers()]);
         t_same(400, $badLimit['status']);
         t_same(false, json_body($badLimit)['ok']);
 
@@ -213,13 +248,19 @@ try {
         $gone = http_request($port, 'GET', '/api/admin/upload/status?upload_id=' . rawurlencode($uploadId), ['headers' => $headers]);
         t_same(404, $gone['status']);
 
-        $list = http_request($port, 'GET', '/api/public/list?limit=10&offset=0');
+        $list = http_request($port, 'GET', '/api/items?limit=10&offset=0', ['headers' => $headers]);
         t_same(200, $list['status']);
         $listData = json_body($list);
         t_same(1, $listData['total']);
         t_same($id, $listData['items'][0]['id']);
         t_same('第一帧 图', $listData['items'][0]['title']);
+        t_same(10, $listData['limit']);
+        t_same(0, $listData['offset']);
         t_same(false, $listData['has_more']);
+
+        $listNoAuth = http_request($port, 'GET', '/api/items?limit=10&offset=0');
+        t_same(401, $listNoAuth['status']);
+        t_same(false, json_body($listNoAuth)['ok']);
 
         $originalPath = '/i/' . $id . '.png';
         $full = http_request($port, 'GET', $originalPath);
@@ -256,7 +297,7 @@ try {
 
         $afterDelete = http_request($port, 'GET', $originalPath);
         t_same(404, $afterDelete['status']);
-        $listAfter = json_body(http_request($port, 'GET', '/api/public/list'));
+        $listAfter = json_body(http_request($port, 'GET', '/api/items', ['headers' => $headers]));
         t_same(0, $listAfter['total']);
 
         $deleteAgain = http_json($port, 'POST', '/api/admin/delete', ['id' => $id], $headers);

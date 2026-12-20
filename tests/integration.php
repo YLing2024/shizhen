@@ -97,7 +97,7 @@ function run_main_suite(string $root, int $basePort): void
         $state->item = null;
         $state->png = null;
 
-        test_case('auth, public pages and HTML shells', function () use ($port): void {
+        test_case('auth, protected pages and HTML shells', function () use ($port): void {
             $r = http_request($port, 'GET', '/api/admin/stats');
             t_same(401, $r['status']);
             t_same(false, json_body($r)['ok']);
@@ -116,15 +116,40 @@ function run_main_suite(string $root, int $basePort): void
             t_same(200, $r['status']);
             t_same(0, json_body($r)['stats']['count']);
 
-            $r = http_request($port, 'GET', '/api/public/list');
+            $r = http_request($port, 'GET', '/api/items');
+            t_same(401, $r['status']);
+            t_same(false, json_body($r)['ok']);
+
+            $r = http_request($port, 'GET', '/api/items', ['headers' => ['X-Auth-User' => 'tester']]);
+            t_same(403, $r['status']);
+            t_same('invalid gateway token', json_body($r)['error']);
+
+            $r = http_request($port, 'GET', '/api/items', ['headers' => ['X-Auth-User' => 'ignored', 'X-Shizhen-Origin' => 'bogus']]);
+            t_same(403, $r['status']);
+
+            $r = http_request($port, 'GET', '/api/items', ['headers' => auth_headers()]);
             t_same(200, $r['status']);
             t_same([], json_body($r)['items']);
-            $r = http_request($port, 'GET', '/api/public/list', ['headers' => ['X-Auth-User' => 'ignored', 'X-Shizhen-Origin' => 'bogus']]);
-            t_same(200, $r['status']);
+
+            $r = http_request($port, 'GET', '/api/public/list');
+            t_same(404, $r['status']);
+            t_same(false, json_body($r)['ok']);
 
             $r = http_request($port, 'GET', '/');
+            t_same(403, $r['status']);
+            t_contains('403', $r['body']);
+            t_contains('需要登录', $r['body']);
+            t_contains('这个页面属于私人管理区', $r['body']);
+
+            $r = http_request($port, 'GET', '/', ['headers' => auth_headers()]);
             t_same(200, $r['status']);
-            t_contains('gallery.js', $r['body']);
+            t_contains('page-upload', $r['body']);
+            t_contains('upload.js', $r['body']);
+            t_contains('id="drop"', $r['body']);
+            t_contains('拖入文件，或点击选择', $r['body']);
+            t_contains('tester', $r['body']);
+            t_assert(!str_contains($r['body'], 'gallery.js'), 'gallery script must not be loaded');
+            t_assert(!str_contains($r['body'], '图库'), 'gallery copy must be gone');
 
             $r = http_request($port, 'GET', '/upload');
             t_same(403, $r['status']);
@@ -137,6 +162,7 @@ function run_main_suite(string $root, int $basePort): void
             t_same(200, $r['status']);
             t_contains('upload.js', $r['body']);
             t_contains('id="drop"', $r['body']);
+            t_contains('page-upload', $r['body']);
 
             $r = http_request($port, 'GET', '/admin', ['headers' => auth_headers()]);
             t_same(200, $r['status']);
@@ -153,9 +179,16 @@ function run_main_suite(string $root, int $basePort): void
         });
 
         test_case('methods, Origin checks, traversal and direct lib/data access', function () use ($port): void {
-            $r = http_request($port, 'POST', '/api/public/list');
+            $r = http_request($port, 'POST', '/api/items', ['headers' => auth_headers()]);
             t_same(405, $r['status']);
             t_contains('GET', $r['headers']['allow'] ?? '');
+
+            $r = http_request($port, 'GET', '/api/public/list');
+            t_same(404, $r['status']);
+            t_same(false, json_body($r)['ok']);
+            $r = http_request($port, 'POST', '/api/public/list');
+            t_same(404, $r['status']);
+            t_same(false, json_body($r)['ok']);
 
             $r = http_request($port, 'GET', '/api/admin/delete', ['headers' => auth_headers()]);
             t_same(405, $r['status']);
@@ -171,12 +204,14 @@ function run_main_suite(string $root, int $basePort): void
             $r = http_json($port, 'POST', '/api/admin/delete', ['id' => 'missingid'], auth_headers());
             t_same(404, $r['status']);
 
-            $r = http_request($port, 'GET', '/api/public/list?limit=abc');
+            $r = http_request($port, 'GET', '/api/items?limit=abc', ['headers' => auth_headers()]);
             t_same(400, $r['status']);
-            $r = http_request($port, 'GET', '/api/public/list?limit=0');
+            $r = http_request($port, 'GET', '/api/items?limit=0', ['headers' => auth_headers()]);
             t_same(400, $r['status']);
-            $r = http_request($port, 'GET', '/api/public/list?offset=-1');
+            $r = http_request($port, 'GET', '/api/items?offset=-1', ['headers' => auth_headers()]);
             t_same(400, $r['status']);
+            $r = http_request($port, 'GET', '/api/items?limit=0');
+            t_same(401, $r['status']);
 
             $r = http_request($port, 'GET', '/lib/api.php');
             t_same(404, $r['status']);
@@ -280,16 +315,19 @@ function run_main_suite(string $root, int $basePort): void
             t_same(404, $status['status']);
         });
 
-        test_case('public listing, media serving, thumbnails, Range, HEAD and download', function () use ($port, &$state): void {
+        test_case('item listing, media serving, thumbnails, Range, HEAD and download', function () use ($port, &$state): void {
             $item = $state->item;
             $png = $state->png;
             $id = $item['id'];
 
-            $list = http_request($port, 'GET', '/api/public/list?limit=10&offset=0');
+            $list = http_request($port, 'GET', '/api/items?limit=10&offset=0', ['headers' => auth_headers()]);
             t_same(200, $list['status']);
             $data = json_body($list);
             t_same(1, $data['total']);
             t_same($id, $data['items'][0]['id']);
+            t_same(10, $data['limit']);
+            t_same(0, $data['offset']);
+            t_same(false, $data['has_more']);
 
             $orig = http_request($port, 'GET', '/i/' . $id . '.png');
             t_same(200, $orig['status']);
@@ -365,7 +403,7 @@ function run_main_suite(string $root, int $basePort): void
 
             t_same(404, http_request($port, 'GET', '/i/' . $id . '.png')['status']);
             t_same(404, http_request($port, 'GET', '/t/' . $id)['status']);
-            $list = json_body(http_request($port, 'GET', '/api/public/list'));
+            $list = json_body(http_request($port, 'GET', '/api/items', ['headers' => auth_headers()]));
             t_same(0, $list['total']);
             $again = http_json($port, 'POST', '/api/admin/delete', ['id' => $id], auth_headers());
             t_same(404, $again['status']);
@@ -469,7 +507,7 @@ function run_reject_and_quota_suites(string $root, int $basePort): void
             $r = http_json($port, 'POST', '/api/admin/upload/init', ['name' => 'noext', 'size' => 10], auth_headers());
             t_same(415, $r['status']);
 
-            $r = http_request($port, 'GET', '/api/public/list');
+            $r = http_request($port, 'GET', '/api/items', ['headers' => auth_headers()]);
             t_same(200, $r['status']);
             $htaccess = $server['data'] . '/.htaccess';
             t_assert(is_file($htaccess), 'data/.htaccess should be created');
@@ -488,7 +526,7 @@ function run_reject_and_quota_suites(string $root, int $basePort): void
             t_same(false, json_body($finish)['ok']);
             $status = http_request($port, 'GET', '/api/admin/upload/status?upload_id=' . $uid, ['headers' => auth_headers()]);
             t_same(404, $status['status']);
-            t_same(0, json_body(http_request($port, 'GET', '/api/public/list'))['total']);
+            t_same(0, json_body(http_request($port, 'GET', '/api/items', ['headers' => auth_headers()]))['total']);
         });
 
         test_case('rejects extension/content mismatch and pixel bombs', function () use ($port): void {
