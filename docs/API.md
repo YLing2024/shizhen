@@ -10,7 +10,7 @@
 
 | 头 | 来源 | 必需性 |
 |---|---|---|
-| `X-Auth-User` | 前置网关/代理注入（单个用户名，≤128 字节，无控制字符） | 所有 `/api/admin/*` 与受保护页面必需 |
+| `X-Auth-User` | 前置网关/代理注入（单个用户名，≤128 字节，无控制字符） | 所有 `/api/items`、`/api/admin/*` 与受保护页面必需 |
 | `X-Shizhen-Origin` | 前置代理按共享密钥注入 | 配置了 `origin_token` 时必需 |
 
 `origin_token` 的配置来源（优先级从高到低）：
@@ -26,8 +26,8 @@
 3. 两者通过 → 放行。用户名只用于页面展示，不写入数据模型。
 4. `origin_token` 为空时只校验第 1 条——**仅限本地开发或源站不可直连的场景**；生产必须配置随机长串，防止绕过网关直连共享主机并伪造 `X-Auth-User`。
 
-受保护页面（`/upload`、`/admin`）在 PHP 侧重复校验；失败渲染 403 页面，不泄露内部信息。
-**公开路由**：`/`、`/i/`、`/t/`、`/api/public/list`、静态资源；公开接口不读取也不要求上述两个头。
+受保护页面（`/`、`/upload`、`/admin`）在 PHP 侧重复校验；失败渲染 403 页面，不泄露内部信息。
+**公开路由**：`/i/`、`/t/` 与静态资源（`/assets/*`、`/favicon.ico` 跳转）；媒体路由不读取也不要求上述两个头。
 
 所有写接口（`POST`）额外校验 `Origin` 与请求 `Host` 同源（同时兼容默认 80/443 端口）：
 
@@ -40,8 +40,8 @@
 | HTTP | 含义（典型 `error`） | 常见位置 |
 |---|---|---|
 | 400 | 参数缺失/非法（`name and size are required`、`bad upload reference`、`chunk missing`、`chunk length mismatch`、`invalid limit`） | 所有 JSON 接口 |
-| 401 | 缺少或非法身份头（`authentication required`） | `/api/admin/*` |
-| 403 | 网关令牌不匹配（`invalid gateway token`）或跨域 POST（`cross-origin request rejected`） | 管理接口 |
+| 401 | 缺少或非法身份头（`authentication required`） | `/api/items`、`/api/admin/*` |
+| 403 | 网关令牌不匹配（`invalid gateway token`）或跨域 POST（`cross-origin request rejected`） | `/api/items`、管理接口 |
 | 404 | 资源不存在（`not found`、`upload session not found`）或未知 `/api/*`（`not found`） | 所有接口 |
 | 405 | 方法不允许，带 `Allow` 头（`method not allowed`） | 所有 JSON 接口 |
 | 409 | 分片乱序（`expected_index`、`received`）或文件未传完（`received`、`expected`） | chunk / finish |
@@ -55,11 +55,13 @@
 
 ---
 
-## 公开接口
+## 管理接口（需要身份头）
 
-### `GET /api/public/list`
+以下请求都必须带 `-H 'X-Auth-User: <user>'`；生产还需 `-H 'X-Shizhen-Origin: <token>'`。所有写接口按上述规则校验 `Origin`。
 
-鉴权：无（公开）。按 `created_at DESC, id DESC` 返回图库列表。
+### `GET /api/items`
+
+鉴权：`X-Auth-User` + 配置时的 `X-Shizhen-Origin`。按 `created_at DESC, id DESC` 返回管理页列表。
 
 查询参数：
 
@@ -113,16 +115,11 @@
 curl：
 
 ```bash
-curl -s 'https://img.example.com/api/public/list?limit=20&offset=0'
+curl -s 'https://img.example.com/api/items?limit=20&offset=0' \
+  -H 'X-Auth-User: <user>' -H 'X-Shizhen-Origin: <token>'
 ```
 
-副作用：无。失败：`400`（分页参数非法）。
-
----
-
-## 管理接口（需要身份头）
-
-以下请求都必须带 `-H 'X-Auth-User: <user>'`；生产还需 `-H 'X-Shizhen-Origin: <token>'`。所有写接口按上述规则校验 `Origin`。
+副作用：无。失败：`400`（分页参数非法）、`401/403`（鉴权失败）。
 
 ### `GET /api/admin/stats`
 
@@ -311,7 +308,7 @@ curl -s 'https://img.example.com/api/admin/upload/status?upload_id=<id>' \
 }
 ```
 
-`item` 字段与公开列表一致。幂等性：成功后会话被删除，重复 finish 返回 404；失败后的重试能力取决于失败点（409 可继续；415/413 需重新上传；500 后若会话仍在可再次 finish）。
+`item` 字段与 `GET /api/items` 列表一致。幂等性：成功后会话被删除，重复 finish 返回 404；失败后的重试能力取决于失败点（409 可继续；415/413 需重新上传；500 后若会话仍在可再次 finish）。
 
 curl：
 
@@ -387,8 +384,8 @@ curl -s -O -J 'https://img.example.com/i/f9jmHtZK3f.png?dl=1'
 
 | 方法 | 路径 | 行为 / 鉴权 |
 |---|---|---|
-| GET/HEAD | `/` | 图库首页（公开） |
-| GET/HEAD | `/upload` | 上传页；缺少合法身份头 → 403 `forbidden` 页面 |
+| GET/HEAD | `/` | 上传页；缺少合法身份头 → 403 `forbidden` 页面 |
+| GET/HEAD | `/upload` | 上传页（与 `/` 相同）；缺少合法身份头 → 403 `forbidden` 页面 |
 | GET/HEAD | `/admin` | 管理页；缺少合法身份头 → 403 `forbidden` 页面 |
 | GET/HEAD | `/favicon.ico` | `301` 到 `/assets/favicon.svg` |
 | GET/HEAD | `/assets/*` | 静态资源（由 Web 服务器直接提供；不存在则 404） |
