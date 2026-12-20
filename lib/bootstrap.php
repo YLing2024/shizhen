@@ -90,7 +90,7 @@ function sz_asset(string $path): string
     return '/assets/' . $path . '?v=' . $ver;
 }
 
-/** Routes a request to API, media, or one of the three HTML pages. */
+/** Routes a request to API, media, or one of the two HTML pages. */
 function sz_dispatch(): void
 {
     $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
@@ -126,15 +126,9 @@ function sz_dispatch(): void
         sz_serve_item($m[1], $m[2] ?? null, 'thumb');
     }
 
-    if ($path === '/') {
-        sz_render('gallery', [
-            'pageTitle' => '拾帧',
-            'active'    => 'gallery',
-            'scripts'   => ['gallery.js'],
-            'bodyClass' => 'page-gallery',
-        ]);
-    }
-    if ($path === '/upload') {
+    // Both `/` and `/upload` render the upload page; unauthenticated visitors
+    // get the same 403 page as /admin instead of a public listing page.
+    if ($path === '/' || $path === '/upload') {
         $user = sz_user();
         if ($user === null) {
             sz_render('forbidden', ['pageTitle' => '需要登录 · 拾帧', 'active' => '', 'scripts' => [], 'status' => 403]);

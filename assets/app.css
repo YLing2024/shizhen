@@ -1,5 +1,5 @@
 /* 拾帧 SHIZHEN — shared foundation: tokens, header, layout, buttons, footer.
- * Page-specific gallery/upload/admin styles live in pages.css. */
+ * Page-specific upload/admin styles live in pages.css. */
 :root {
     --paper: #f6f4ee;
     --paper-raise: #fbfaf6;

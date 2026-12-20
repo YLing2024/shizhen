@@ -1,210 +1,4 @@
-/* 拾帧 SHIZHEN — page components: gallery/lightbox, upload queue and admin. */
-
-/* ---------- gallery ---------- */
-
-.masonry {
-    columns: 3;
-    column-gap: 14px;
-}
-
-.tile {
-    position: relative;
-    display: block;
-    width: 100%;
-    margin: 0 0 14px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius);
-    overflow: hidden;
-    background: var(--paper-sunk);
-    break-inside: avoid;
-    -webkit-column-break-inside: avoid;
-    page-break-inside: avoid;
-    cursor: zoom-in;
-    text-align: left;
-    color: inherit;
-    appearance: none;
-}
-
-.tile img {
-    display: block;
-    width: 100%;
-    height: auto;
-    transition: transform .7s cubic-bezier(.2, .7, .2, 1);
-}
-
-.tile:hover img { transform: scale(1.015); }
-
-.tile-noposter {
-    position: relative;
-    padding-top: 56.25%;
-    background: var(--paper-sunk);
-}
-
-.tile-noposter::before {
-    content: "VIDEO";
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    font-size: 10px;
-    letter-spacing: 0.2em;
-    color: var(--muted);
-}
-
-.tile-play {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 46px;
-    height: 46px;
-    margin: -23px 0 0 -23px;
-    border-radius: 50%;
-    background: rgba(250, 248, 243, 0.9);
-    display: grid;
-    place-items: center;
-    pointer-events: none;
-    transition: transform .25s ease, background .25s ease;
-}
-
-.tile-play::before {
-    content: "";
-    display: block;
-    margin-left: 3px;
-    border-style: solid;
-    border-width: 7px 0 7px 11px;
-    border-color: transparent transparent transparent var(--ink);
-}
-
-.tile:hover .tile-play { transform: scale(1.06); background: #fbfaf6; }
-
-.tile-dur {
-    position: absolute;
-    right: 8px;
-    bottom: 8px;
-    padding: 2px 6px;
-    border-radius: 2px;
-    background: rgba(16, 15, 11, .72);
-    color: #f4f1e9;
-    font-family: var(--mono);
-    font-size: 10.5px;
-    letter-spacing: 0.02em;
-    pointer-events: none;
-}
-
-.tile-meta {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    padding: 34px 11px 9px;
-    background: linear-gradient(transparent, rgba(12, 11, 8, .72));
-    color: #f6f4ee;
-    font-size: 11.5px;
-    line-height: 1.35;
-    opacity: 0;
-    transition: opacity .22s ease;
-    pointer-events: none;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.tile:hover .tile-meta,
-.tile:focus-visible .tile-meta { opacity: 1; }
-
-.more-wrap {
-    display: flex;
-    justify-content: center;
-    margin-top: 26px;
-}
-
-/* ---------- lightbox ---------- */
-
-.viewer {
-    position: fixed;
-    inset: 0;
-    z-index: 90;
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    background: rgba(13, 12, 10, 0.975);
-    color: #f3f0e8;
-    padding: 14px 18px calc(14px + env(safe-area-inset-bottom));
-}
-
-.viewer[hidden] { display: none; }
-.viewer :focus-visible { outline-color: #f3f0e8; }
-
-.viewer-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    min-height: 38px;
-}
-
-.viewer-name {
-    font-size: 12.5px;
-    color: #d9d4c7;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.viewer-actions { display: flex; gap: 8px; flex: 0 0 auto; }
-
-.viewer .btn {
-    background: transparent;
-    color: #f3f0e8;
-    border-color: rgba(243, 240, 232, .32);
-    height: 30px;
-    font-size: 11.5px;
-}
-
-.viewer .btn:hover {
-    background: rgba(243, 240, 232, .1);
-    border-color: rgba(243, 240, 232, .6);
-}
-
-.viewer .btn[disabled] { opacity: .35; }
-
-.viewer-stage {
-    min-height: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.viewer-stage img,
-.viewer-stage video {
-    max-width: 100%;
-    max-height: 100%;
-    width: auto;
-    height: auto;
-    object-fit: contain;
-    border-radius: 2px;
-    background: #0a0a08;
-}
-
-.viewer-stage video { width: min(100%, 1180px); }
-
-.viewer-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding-top: 6px;
-    min-height: 40px;
-}
-
-.viewer-info {
-    font-size: 11.5px;
-    color: #bdb6a7;
-    font-family: var(--mono);
-    letter-spacing: 0.01em;
-}
-
-.viewer-nav { display: flex; gap: 8px; }
+/* 拾帧 SHIZHEN — page components: upload queue, admin table and modal. */
 
 /* ---------- upload ---------- */
 
@@ -486,6 +280,12 @@
 
 .align-right { text-align: right; }
 
+.more-wrap {
+    display: flex;
+    justify-content: center;
+    margin-top: 26px;
+}
+
 /* ---------- modal ---------- */
 
 .modal {
@@ -532,9 +332,6 @@
 
 /* ---------- page responsive ---------- */
 
-@media (max-width: 980px) { .masonry { columns: 2; } }
-@media (max-width: 600px) { .masonry { columns: 1; } }
-
 @media (max-width: 620px) {
     .qitem {
         grid-template-columns: 44px minmax(0, 1fr);
@@ -568,19 +365,4 @@
 
 @media (max-width: 720px) {
     .dropzone { padding: 44px 16px 40px; }
-    .viewer { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
-    .viewer-name { max-width: 36vw; }
-    .viewer .btn { padding: 0 9px; }
-    .viewer-actions { gap: 6px; }
-}
-
-@media (max-width: 430px) {
-    .viewer-actions .btn { padding: 0 7px; }
-    .viewer-foot { gap: 8px; }
-    .viewer-info { font-size: 10.5px; }
-}
-
-@media (hover: none) {
-    .tile-meta { opacity: 1; padding-top: 26px; }
-    .tile-meta { background: linear-gradient(transparent, rgba(12, 11, 8, .58)); }
 }

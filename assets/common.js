@@ -4,8 +4,6 @@
 (function () {
     'use strict';
 
-    var SVG_NS = 'http://www.w3.org/2000/svg';
-
     function el(tag, props, children) {
         var node = document.createElement(tag);
         if (props) {
@@ -167,27 +165,6 @@
         return (err && err.message) || '出错了';
     }
 
-    /* Small helper for the inline frame logo used by empty/notice blocks. */
-    function brandMark(size) {
-        var svg = document.createElementNS(SVG_NS, 'svg');
-        svg.setAttribute('viewBox', '0 0 32 32');
-        svg.setAttribute('aria-hidden', 'true');
-        svg.setAttribute('class', 'brand-mark');
-        if (size) { svg.style.width = size + 'px'; svg.style.height = size + 'px'; }
-        var r = document.createElementNS(SVG_NS, 'rect');
-        r.setAttribute('x', '3.5'); r.setAttribute('y', '3.5');
-        r.setAttribute('width', '19'); r.setAttribute('height', '24'); r.setAttribute('rx', '3.5');
-        r.setAttribute('fill', 'none'); r.setAttribute('stroke', 'currentColor');
-        r.setAttribute('stroke-width', '1.8');
-        var p = document.createElementNS(SVG_NS, 'path');
-        p.setAttribute('fill-rule', 'evenodd'); p.setAttribute('clip-rule', 'evenodd');
-        p.setAttribute('fill', 'currentColor');
-        p.setAttribute('d', 'M12 8h15a2.5 2.5 0 0 1 2.5 2.5v15A2.5 2.5 0 0 1 27 28H12a2.5 2.5 0 0 1-2.5-2.5v-15A2.5 2.5 0 0 1 12 8Zm7.5 14.5a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z');
-        svg.appendChild(r);
-        svg.appendChild(p);
-        return svg;
-    }
-
     window.SZ = {
         el: el,
         fmtBytes: fmtBytes,
@@ -198,7 +175,6 @@
         api: api,
         AuthError: AuthError,
         isAuthError: isAuthError,
-        loginNotice: loginNotice,
-        brandMark: brandMark
+        loginNotice: loginNotice
     };
 })();
