@@ -178,6 +178,7 @@ try {
     });
 
     test_case('JWKS is cached to data file, expires and refreshes on unknown kid', function (): void {
+        @unlink(sz_oidc_jwks_path());
         $now = 1800000000;
         $issuer = 'https://auth.example.test';
         $jwksUri = $issuer . '/jwks.json';
@@ -237,6 +238,7 @@ try {
     });
 
     test_case('id_token rejects bad claims, alg and signatures', function (): void {
+        @unlink(sz_oidc_jwks_path());
         $now = 1800000000;
         $issuer = 'https://auth.example.test';
         $jwksUri = $issuer . '/jwks.json';
