@@ -19,6 +19,7 @@ lint:
 # Unit tests plus real-HTTP end-to-end suites (temporary data dir + local server).
 test:
 	$(PHP) tests/unit.php
+	$(PHP) tests/oidc.php
 	$(PHP) tests/integration.php
 	$(PHP) tests/http.php
 

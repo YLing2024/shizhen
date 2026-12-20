@@ -582,16 +582,18 @@ function run_reject_and_quota_suites(string $root, int $basePort): void
         'SHIZHEN_CHUNK_BYTES' => '1024',
         'SHIZHEN_MAX_UPLOAD' => '100000',
         'SHIZHEN_QUOTA' => '50000',
-        // Intentionally no SHIZHEN_ORIGIN_TOKEN: verifies legacy user-only mode.
+        'SHIZHEN_ORIGIN_TOKEN' => TEST_TOKEN,
     ]);
     try {
-        test_case('in-flight uploads count toward quota and token-less mode works', function () use ($quotaPort): void {
+        test_case('in-flight uploads count toward quota through gateway auth', function () use ($quotaPort): void {
             $r = http_request($quotaPort, 'GET', '/api/admin/stats');
             t_same(401, $r['status']);
             $r = http_request($quotaPort, 'GET', '/api/admin/stats', ['headers' => ['X-Auth-User' => 'local']]);
+            t_same(403, $r['status']);
+            $r = http_request($quotaPort, 'GET', '/api/admin/stats', ['headers' => auth_headers()]);
             t_same(200, $r['status']);
 
-            $headers = ['X-Auth-User' => 'local'];
+            $headers = auth_headers();
             $r = http_json($quotaPort, 'POST', '/api/admin/upload/init', ['name' => 'a.png', 'size' => 30000], $headers);
             t_same(200, $r['status']);
             $r = http_json($quotaPort, 'POST', '/api/admin/upload/init', ['name' => 'b.png', 'size' => 25000], $headers);

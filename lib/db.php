@@ -1,10 +1,11 @@
 <?php
 /**
- * SQLite metadata store (items + uploads).
+ * SQLite metadata store (items, uploads and local login sessions).
  *
- * Media bytes live under data/; SQLite only holds metadata and in-flight
- * upload state. Connections enable WAL, busy_timeout and normal synchronous
- * mode so concurrent chunk writes and reads do not return SQLITE_BUSY.
+ * Media bytes live under data/; SQLite only holds metadata, in-flight upload
+ * state and hashed session tokens (never plaintext tokens). Connections
+ * enable WAL, busy_timeout and normal synchronous mode so concurrent chunk
+ * writes and reads do not return SQLITE_BUSY.
  */
 declare(strict_types=1);
 
@@ -67,6 +68,18 @@ function sz_db(): PDO
             created_at  INTEGER NOT NULL
         )
         SQL);
+    // Local sessions for OIDC logins. Only the SHA-256 hex digest of the
+    // bearer token is stored; created_at/expires_at are Unix seconds (UTC).
+    $pdo->exec(<<<SQL
+        CREATE TABLE IF NOT EXISTS sessions (
+            token_hash  TEXT PRIMARY KEY,
+            user        TEXT NOT NULL,
+            display     TEXT NOT NULL DEFAULT '',
+            created_at  INTEGER NOT NULL,
+            expires_at  INTEGER NOT NULL
+        )
+        SQL);
+    $pdo->exec('CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions (expires_at)');
     return $pdo;
 }
 

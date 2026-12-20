@@ -10,6 +10,7 @@ require __DIR__ . '/lib.php';
 $root = dirname(__DIR__);
 $suites = [
     ['tests/unit.php', 'unit'],
+    ['tests/oidc.php', 'oidc'],
     ['tests/integration.php', 'integration'],
     ['tests/http.php', 'http'],
 ];

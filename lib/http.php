@@ -2,9 +2,9 @@
 /**
  * HTTP primitives shared by pages, API endpoints and media serving.
  *
- * Covers JSON responses, gateway identity checks, same-origin POST checks,
- * string/name sanitising, security headers and byte-range file streaming.
- * No function here should ever echo exception details to the client.
+ * Covers JSON responses, same-origin POST checks, string/name sanitising,
+ * security headers and byte-range file streaming. Identity/session guards
+ * live in lib/auth.php. No function here may echo exception details.
  */
 declare(strict_types=1);
 
@@ -87,77 +87,6 @@ function sz_json_body(): array
     }
     $data = json_decode($raw, true);
     return is_array($data) ? $data : [];
-}
-
-/**
- * Returns the configured shared gateway token, or '' when not configured.
- * Empty means legacy/local mode: only X-Auth-User is checked.
- */
-function sz_origin_token(): string
-{
-    return (string)(sz_config()['origin_token'] ?? '');
-}
-
-/** Checks the shared origin token when one is configured; true if absent config. */
-function sz_origin_token_ok(): bool
-{
-    $token = sz_origin_token();
-    if ($token === '') {
-        return true;
-    }
-    $got = (string)($_SERVER['HTTP_X_SHIZHEN_ORIGIN'] ?? '');
-    return $got !== '' && hash_equals($token, $got);
-}
-
-/**
- * Extracts the proxy-injected identity.
- *
- * The backing host may be reachable directly, so when an origin token is
- * configured a valid X-Shizhen-Origin header is required in addition to
- * X-Auth-User. Returns null on any auth failure; callers decide 401 vs 403.
- *
- * @return ?string Sanitised username, or null.
- */
-function sz_user(): ?string
-{
-    $user = sz_require_user_header();
-    if ($user === null) {
-        return null;
-    }
-    if (!sz_origin_token_ok()) {
-        return null;
-    }
-    return $user;
-}
-
-/** Returns the raw X-Auth-User value if syntactically valid, else null. */
-function sz_require_user_header(): ?string
-{
-    $user = trim((string)($_SERVER['HTTP_X_AUTH_USER'] ?? ''));
-    if ($user === '' || strlen($user) > 128 || preg_match('/[\x00-\x1F\x7F]/', $user)) {
-        return null;
-    }
-    return $user;
-}
-
-/**
- * API auth guard. Missing/malformed X-Auth-User is 401; a configured origin
- * token that is missing or wrong is 403 (the request did not come through the
- * trusted gateway).
- *
- * @return string Authenticated username.
- * @return never Sends a JSON error response when unauthorised.
- */
-function sz_require_user(): string
-{
-    $user = sz_require_user_header();
-    if ($user === null) {
-        sz_fail('authentication required', 401);
-    }
-    if (!sz_origin_token_ok()) {
-        sz_fail('invalid gateway token', 403);
-    }
-    return $user;
 }
 
 /**
