@@ -186,6 +186,10 @@
         if (wasHidden) lastFocus = document.activeElement;
         current = index;
         var item = items[index];
+        var oldVideo = vStage.querySelector('video');
+        if (oldVideo) {
+            try { oldVideo.pause(); } catch (e) { /* detached video */ }
+        }
         vStage.textContent = '';
         if (item.kind === 'video') {
             var v = el('video', {
