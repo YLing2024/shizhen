@@ -1,7 +1,8 @@
 <?php
 /**
- * JSON API dispatch and handlers: public listing, admin stats, chunked upload
- * (init/chunk/status/finish) and deletion. Media serving lives in lib/serve.php.
+ * JSON API dispatch and handlers: authenticated item listing, admin stats,
+ * chunked upload (init/chunk/status/finish) and deletion. Media serving lives
+ * in lib/serve.php.
  *
  * Error contract: every failure returns `{ok:false,error}` with an HTTP status
  * appropriate to the cause (400/401/403/404/405/409/413/415/429/500/507).
@@ -17,11 +18,12 @@ if (!defined('SHIZHEN')) {
 /** Routes `/api/*` requests. Unknown paths return JSON 404. */
 function sz_api_dispatch(string $method, string $path): void
 {
-    if ($path === '/api/public/list') {
+    if ($path === '/api/items') {
         if ($method !== 'GET') {
             sz_method_not_allowed('GET');
         }
-        sz_api_public_list();
+        sz_require_user();
+        sz_api_items();
     }
 
     if ($path === '/api/admin/stats') {
@@ -79,8 +81,8 @@ function sz_api_dispatch(string $method, string $path): void
     sz_fail('not found', 404);
 }
 
-/** Public gallery listing with validated pagination parameters. */
-function sz_api_public_list(): never
+/** Authenticated item listing with validated pagination parameters (admin page). */
+function sz_api_items(): never
 {
     $limit = SZ_PAGE_DEFAULT;
     if (isset($_GET['limit']) && $_GET['limit'] !== '') {

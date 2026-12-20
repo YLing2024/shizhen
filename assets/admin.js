@@ -150,7 +150,7 @@
         loading = true;
         moreBtn.disabled = true;
         var start = reset ? 0 : offset;
-        SZ.api('/api/public/list?limit=48&offset=' + start).then(function (data) {
+        SZ.api('/api/items?limit=48&offset=' + start).then(function (data) {
             if (reset) {
                 listEl.textContent = '';
                 items = [];

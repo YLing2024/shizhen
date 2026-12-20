@@ -55,9 +55,9 @@ define('SZ_MAX_UPLOAD', sz_env_int('SHIZHEN_MAX_UPLOAD', 300 * 1024 * 1024, 1024
 define('SZ_QUOTA', sz_env_int('SHIZHEN_QUOTA', 950 * 1024 * 1024, 4096, 100 * 1024 * 1024 * 1024));
 /** Chunk size in bytes. Kept well below the host's post_max_size (default 4 MiB). */
 define('SZ_CHUNK', sz_env_int('SHIZHEN_CHUNK_BYTES', 4 * 1024 * 1024, 1024, 16 * 1024 * 1024));
-/** Public gallery page size cap. */
+/** Item listing page size cap. */
 define('SZ_PAGE_MAX', 200);
-/** Default page size when /api/public/list omits limit. */
+/** Default page size when /api/items omits limit. */
 define('SZ_PAGE_DEFAULT', 48);
 /** Longest edge of generated image thumbnails in pixels. */
 define('SZ_THUMB_MAX', 960);
