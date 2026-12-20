@@ -195,10 +195,8 @@
                 if (done) return;
                 done = true;
                 clearTimeout(timer);
-                try {
-                    v.removeAttribute('src');
-                    v.load();
-                } catch (e) { /* element is discarded */ }
+                v.removeAttribute('src');
+                v.load();
                 URL.revokeObjectURL(url);
                 resolve(val || {});
             }

@@ -187,8 +187,8 @@
         current = index;
         var item = items[index];
         var oldVideo = vStage.querySelector('video');
-        if (oldVideo) {
-            try { oldVideo.pause(); } catch (e) { /* detached video */ }
+        if (oldVideo && typeof oldVideo.pause === 'function') {
+            oldVideo.pause();
         }
         vStage.textContent = '';
         if (item.kind === 'video') {
@@ -217,8 +217,8 @@
     function closeViewer() {
         if (!viewer || viewer.hidden) return;
         var v = vStage.querySelector('video');
-        if (v) {
-            try { v.pause(); } catch (e) { /* video may already be detached */ }
+        if (v && typeof v.pause === 'function') {
+            v.pause();
         }
         vStage.textContent = '';
         viewer.hidden = true;
