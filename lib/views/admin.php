@@ -22,6 +22,11 @@
     </div>
 </section>
 
+<div id="admin-notice" class="notice" role="alert" hidden>
+    <span>登录已过期，请重新登录后再管理。</span>
+    <a class="btn btn-sm" href="/_auth/login">重新登录</a>
+</div>
+
 <div class="admin-table" id="admin-table">
     <div class="admin-cols admin-headrow" aria-hidden="true">
         <span></span>
@@ -31,7 +36,7 @@
         <span>时间</span>
         <span class="align-right">操作</span>
     </div>
-    <div id="admin-list"></div>
+    <div id="admin-list" role="list" aria-label="作品列表"></div>
 </div>
 
 <div id="admin-empty" class="empty" hidden>
@@ -44,7 +49,7 @@
     <button id="admin-more" class="btn btn-ghost" type="button" hidden>继续加载</button>
 </div>
 
-<div id="confirm" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+<div id="confirm" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text">
     <div class="modal-card">
         <p class="eyebrow">删除</p>
         <h2 id="confirm-title" class="modal-title">删除这张作品？</h2>
