@@ -1,7 +1,10 @@
 <?php
 /**
- * SQLite metadata store. Media bytes stay on the filesystem; SQLite only
- * holds item metadata and in-flight upload state.
+ * SQLite metadata store (items + uploads).
+ *
+ * Media bytes live under data/; SQLite only holds metadata and in-flight
+ * upload state. Connections enable WAL, busy_timeout and normal synchronous
+ * mode so concurrent chunk writes and reads do not return SQLITE_BUSY.
  */
 declare(strict_types=1);
 
@@ -10,6 +13,11 @@ if (!defined('SHIZHEN')) {
     exit;
 }
 
+/**
+ * Returns the per-request PDO connection, creating schema/directories on
+ * first use. Throws PDOException/PDO-related errors on storage failure; the
+ * front controller maps uncaught exceptions to a generic 500.
+ */
 function sz_db(): PDO
 {
     static $pdo = null;
@@ -20,10 +28,17 @@ function sz_db(): PDO
     $pdo = new PDO('sqlite:' . SZ_DB, null, null, [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_TIMEOUT => 10,
     ]);
-    $pdo->exec('PRAGMA journal_mode = WAL');
+    // busy_timeout first so journal-mode/schema writes wait for a concurrent
+    // request instead of failing immediately.
+    $pdo->exec('PRAGMA busy_timeout = 10000');
+    $mode = $pdo->query('PRAGMA journal_mode = WAL')->fetchColumn();
+    if (strtolower((string)$mode) !== 'wal') {
+        error_log('shizhen: SQLite WAL unavailable, journal_mode=' . (string)$mode);
+    }
     $pdo->exec('PRAGMA synchronous = NORMAL');
-    $pdo->exec('PRAGMA busy_timeout = 5000');
+    $pdo->exec('PRAGMA foreign_keys = ON');
     $pdo->exec(<<<SQL
         CREATE TABLE IF NOT EXISTS items (
             id          TEXT PRIMARY KEY,
@@ -55,6 +70,10 @@ function sz_db(): PDO
     return $pdo;
 }
 
+/**
+ * Looks up an item by its public ID. Invalid IDs return null without a query;
+ * query is parameterised so untrusted input never reaches SQL syntax.
+ */
 function sz_item_by_id(string $id): ?array
 {
     if (!preg_match('/^[A-Za-z0-9]{6,32}$/', $id)) {
@@ -66,6 +85,14 @@ function sz_item_by_id(string $id): ?array
     return $row ?: null;
 }
 
+/**
+ * Shapes a DB row for public JSON. URLs are root-relative; `created_at` is
+ * Unix seconds; `thumb` is null when no thumbnail/poster exists (except
+ * images, which fall back to the original URL when no derivative exists).
+ *
+ * @param array<string, mixed> $r Row from items.
+ * @return array<string, mixed>
+ */
 function sz_item_public(array $r): array
 {
     $thumb = null;
@@ -93,7 +120,12 @@ function sz_item_public(array $r): array
     ];
 }
 
-/** @return array{items: list<array>, total: int, limit: int, offset: int, has_more: bool} */
+/**
+ * Returns one page of items ordered newest first (created_at DESC, id DESC)
+ * plus total/has_more pagination fields. Limit is clamped to 1..SZ_PAGE_MAX.
+ *
+ * @return array{items: list<array>, total: int, limit: int, offset: int, has_more: bool}
+ */
 function sz_list_items(int $limit, int $offset): array
 {
     $limit = max(1, min($limit, SZ_PAGE_MAX));
@@ -114,7 +146,10 @@ function sz_list_items(int $limit, int $offset): array
     ];
 }
 
-/** Removes abandoned upload state (DB rows + temp parts). */
+/**
+ * Removes abandoned upload rows and their .part temp files older than
+ * SZ_TMP_TTL. Safe to call on every init; caller may wrap it in a transaction.
+ */
 function sz_reap_uploads(): void
 {
     $cutoff = time() - SZ_TMP_TTL;
@@ -122,11 +157,21 @@ function sz_reap_uploads(): void
     $st = $pdo->prepare('SELECT id FROM uploads WHERE created_at < ?');
     $st->execute([$cutoff]);
     foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $id) {
-        @unlink(SZ_TMP . '/' . $id . '.part');
+        $part = SZ_TMP . '/' . $id . '.part';
+        if (is_file($part) && !@unlink($part)) {
+            error_log('shizhen: could not remove expired upload part ' . basename($part));
+        }
     }
     $pdo->prepare('DELETE FROM uploads WHERE created_at < ?')->execute([$cutoff]);
 }
 
+/**
+ * Computes storage counters for the admin stats card. `used` sums original
+ * item sizes plus current thumbnail/poster bytes; in-flight uploads are
+ * accounted separately during quota checks.
+ *
+ * @return array{count:int, images:int, videos:int, used:int, quota:int, remaining:int}
+ */
 function sz_storage_stats(): array
 {
     $pdo = sz_db();
@@ -138,11 +183,17 @@ function sz_storage_stats(): array
     $derivatives = sz_dir_size(SZ_THUMBS) + sz_dir_size(SZ_POSTERS);
     $used += $derivatives;
     return [
-        'count'      => $counts['image'] + $counts['video'],
-        'images'     => $counts['image'],
-        'videos'     => $counts['video'],
-        'used'       => $used,
-        'quota'      => SZ_QUOTA,
-        'remaining'  => max(0, SZ_QUOTA - $used),
+        'count'     => $counts['image'] + $counts['video'],
+        'images'    => $counts['image'],
+        'videos'    => $counts['video'],
+        'used'      => $used,
+        'quota'     => SZ_QUOTA,
+        'remaining' => max(0, SZ_QUOTA - $used),
     ];
+}
+
+/** Total declared bytes of in-flight upload sessions (used by quota admission). */
+function sz_pending_upload_bytes(): int
+{
+    return (int)sz_db()->query('SELECT COALESCE(SUM(size), 0) FROM uploads')->fetchColumn();
 }

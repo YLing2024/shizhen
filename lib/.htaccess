@@ -1,0 +1,5 @@
+# Shizhen backend code must never be served directly (Apache fallback; nginx
+# deployments should also deny /lib/ and /data/).
+Require all denied
+Deny from all
+Options -Indexes

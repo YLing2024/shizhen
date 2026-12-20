@@ -1,3 +1,4 @@
+<?php if (!defined('SHIZHEN')) { http_response_code(404); exit; } ?>
 </main>
 <footer class="site-foot">
     <div class="foot-inner">

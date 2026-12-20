@@ -1,0 +1,11 @@
+# Runtime state (self-created by the application)
+/data/
+
+# Local secrets/config
+/lib/config.local.php
+
+# Test scratch output and editor/OS noise
+/tests/.tmp/
+*.log
+.DS_Store
+Thumbs.db

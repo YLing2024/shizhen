@@ -1,3 +1,4 @@
+<?php if (!defined('SHIZHEN')) { http_response_code(404); exit; } ?>
 <?php /** @var string $pageTitle */ /** @var string $active */ /** @var ?string $user */ /** @var string $bodyClass */ ?>
 <!doctype html>
 <html lang="zh-CN">
@@ -26,9 +27,9 @@
             </span>
         </a>
         <nav class="nav" aria-label="主导航">
-            <a class="nav-link<?= $active === 'gallery' ? ' is-active' : '' ?>" href="/">图库</a>
-            <a class="nav-link<?= $active === 'upload' ? ' is-active' : '' ?>" href="/upload">上传</a>
-            <a class="nav-link<?= $active === 'admin' ? ' is-active' : '' ?>" href="/admin">管理</a>
+            <a class="nav-link<?= $active === 'gallery' ? ' is-active' : '' ?>" href="/"<?= $active === 'gallery' ? ' aria-current="page"' : '' ?>>图库</a>
+            <a class="nav-link<?= $active === 'upload' ? ' is-active' : '' ?>" href="/upload"<?= $active === 'upload' ? ' aria-current="page"' : '' ?>>上传</a>
+            <a class="nav-link<?= $active === 'admin' ? ' is-active' : '' ?>" href="/admin"<?= $active === 'admin' ? ' aria-current="page"' : '' ?>>管理</a>
         </nav>
         <div class="head-end">
             <?php if (!empty($user)): ?>

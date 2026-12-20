@@ -1,3 +1,4 @@
+<?php if (!defined('SHIZHEN')) { http_response_code(404); exit; } ?>
 <section class="intro intro-admin">
     <h1 class="display">管理</h1>
     <p class="lede">全部作品、占用空间与删除。</p>

@@ -1,3 +1,4 @@
+<?php if (!defined('SHIZHEN')) { http_response_code(404); exit; } ?>
 <section class="intro">
     <h1 class="display">图库</h1>
     <p class="lede" id="gallery-lede">所有图片与视频，点击即可放大查看。</p>

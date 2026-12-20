@@ -1,3 +1,4 @@
+<?php if (!defined('SHIZHEN')) { http_response_code(404); exit; } ?>
 <section class="intro intro-narrow">
     <h1 class="display">上传</h1>
     <p class="lede">图片或视频，单个不超过 300 MB。可以拖拽、粘贴，或点击选择文件。</p>

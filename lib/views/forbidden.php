@@ -1,3 +1,4 @@
+<?php if (!defined('SHIZHEN')) { http_response_code(404); exit; } ?>
 <section class="blank">
     <p class="eyebrow">403</p>
     <h1 class="display">需要登录</h1>
