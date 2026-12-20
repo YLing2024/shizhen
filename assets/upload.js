@@ -22,7 +22,11 @@
         'video/webm': 'webm',
         'video/quicktime': 'mov'
     };
+    // Mirrors the server defaults (SZ_MAX_UPLOAD / SZ_CHUNK); the server
+    // remains the source of truth and answers 413 if limits differ.
     var MAX_UPLOAD = 300 * 1024 * 1024;
+    // 1 initial attempt + 3 backoff retries (~3.5s total) for transient
+    // network/5xx failures; 4xx (except 429/408) fails immediately.
     var CHUNK_TRIES = 4;
     var rows = [];
     var busy = false;
@@ -184,6 +188,8 @@
             var url = URL.createObjectURL(file);
             var v = document.createElement('video');
             var done = false;
+            // 9s ceiling: some browsers stall metadata on MOV/WebM without
+            // erroring; upload must still proceed with zero metadata.
             var timer = setTimeout(function () { finish({}); }, 9000);
             function finish(val) {
                 if (done) return;
@@ -210,6 +216,7 @@
                 }
                 var draw = function () {
                     try {
+                        // Match SZ_THUMB_MAX so the poster stays small.
                         var dstW = Math.min(w, 960);
                         var c = document.createElement('canvas');
                         c.width = dstW;
@@ -226,6 +233,7 @@
                 } catch (e) {
                     draw();
                 }
+                // Some browsers need a fallback frame if seeked never fires.
                 setTimeout(function () { if (!done) draw(); }, 1400);
             };
             v.src = url;

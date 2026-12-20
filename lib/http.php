@@ -436,6 +436,8 @@ function sz_serve_file(string $path, string $mime, ?string $downloadName = null,
     header('Content-Type: ' . $mime);
     header('Accept-Ranges: bytes');
     header('Content-Length: ' . $length);
+    // Public IDs are random and never overwritten, so long immutable caching
+    // is safe; a deleted item simply yields 404 on the next uncached request.
     header('Cache-Control: public, max-age=31536000, immutable');
     header('X-Content-Type-Options: nosniff');
     if ($partial) {
