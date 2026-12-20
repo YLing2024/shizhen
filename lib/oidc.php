@@ -1,6 +1,7 @@
 <?php
 /**
- * OIDC authorization-code client for direct hosting (no Composer, ext-curl).
+ * OIDC authorization-code client for direct hosting (no Composer; ext-curl
+ * preferred, PHP stream fallback only when ext-curl is unavailable).
  *
  * /login starts a PKCE(S256) flow; /oidc/callback exchanges the code, verifies
  * the ES256 id_token against a cached JWKS file under data/, enforces
@@ -38,7 +39,8 @@ function sz_oidc_set_http_transport(?callable $transport): void
 }
 
 /**
- * Performs an outbound OIDC HTTP request with ext-curl.
+ * Performs an outbound OIDC HTTP request (ext-curl, or a PHP stream
+ * fallback when curl is missing; redirects are never followed).
  *
  * @param string      $method  GET or POST.
  * @param string      $url     Absolute http(s) endpoint from config/discovery.
@@ -66,15 +68,8 @@ function sz_oidc_http_request(string $method, string $url, array $headers = [], 
             'error' => is_string($res['error'] ?? null) ? $res['error'] : '',
         ];
     }
-    if (!function_exists('curl_init')) {
-        return ['status' => 0, 'body' => '', 'error' => 'curl extension unavailable'];
-    }
     if ($method !== 'GET' && $method !== 'POST') {
         return ['status' => 0, 'body' => '', 'error' => 'unsupported method'];
-    }
-    $ch = curl_init($url);
-    if ($ch === false) {
-        return ['status' => 0, 'body' => '', 'error' => 'curl init failed'];
     }
     $cleanHeaders = [];
     foreach ($headers as $header) {
@@ -82,35 +77,79 @@ function sz_oidc_http_request(string $method, string $url, array $headers = [], 
             $cleanHeaders[] = $header;
         }
     }
-    $opts = [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_FOLLOWLOCATION => false,
-        CURLOPT_CONNECTTIMEOUT => 5,
-        CURLOPT_TIMEOUT => 10,
-        CURLOPT_SSL_VERIFYPEER => true,
-        CURLOPT_SSL_VERIFYHOST => 2,
-        CURLOPT_USERAGENT => 'shizhen-oidc/1',
-        CURLOPT_HTTPHEADER => $cleanHeaders,
-        CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        if ($ch === false) {
+            return ['status' => 0, 'body' => '', 'error' => 'curl init failed'];
+        }
+        $opts = [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 10,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_USERAGENT => 'shizhen-oidc/1',
+            CURLOPT_HTTPHEADER => $cleanHeaders,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+        ];
+        if ($method === 'GET') {
+            $opts[CURLOPT_HTTPGET] = true;
+        } else {
+            $opts[CURLOPT_POST] = true;
+            $opts[CURLOPT_POSTFIELDS] = $body ?? '';
+        }
+        if (!curl_setopt_array($ch, $opts)) {
+            curl_close($ch);
+            return ['status' => 0, 'body' => '', 'error' => 'curl setup failed'];
+        }
+        $raw = curl_exec($ch);
+        if ($raw === false) {
+            $err = curl_error($ch);
+            curl_close($ch);
+            return ['status' => 0, 'body' => '', 'error' => $err !== '' ? $err : 'curl request failed'];
+        }
+        $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        return ['status' => $status, 'body' => substr((string)$raw, 0, SZ_OIDC_MAX_RESPONSE), 'error' => ''];
+    }
+    // Platform fallback for hosts without ext-curl (the target shared host
+    // has curl, so production uses it above). PHP streams may be disabled by
+    // allow_url_fopen; in that case we fail closed with a transport error.
+    if (!sz_oidc_valid_endpoint($url)) {
+        return ['status' => 0, 'body' => '', 'error' => 'invalid endpoint url'];
+    }
+    $http = [
+        'method' => $method,
+        'header' => implode("\r\n", $cleanHeaders) . "\r\nConnection: close\r\n",
+        'ignore_errors' => true,
+        'follow_location' => 0,
+        'timeout' => 10,
+        'protocol_version' => 1.1,
     ];
-    if ($method === 'GET') {
-        $opts[CURLOPT_HTTPGET] = true;
-    } else {
-        $opts[CURLOPT_POST] = true;
-        $opts[CURLOPT_POSTFIELDS] = $body ?? '';
+    if ($method === 'POST') {
+        $http['content'] = $body ?? '';
+        $http['header'] .= "Content-Length: " . strlen($body ?? '') . "\r\n";
     }
-    if (!curl_setopt_array($ch, $opts)) {
-        curl_close($ch);
-        return ['status' => 0, 'body' => '', 'error' => 'curl setup failed'];
+    $context = stream_context_create([
+        'http' => $http,
+        'ssl' => [
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+            'allow_self_signed' => false,
+        ],
+    ]);
+    error_clear_last();
+    $raw = @file_get_contents($url, false, $context, 0, SZ_OIDC_MAX_RESPONSE + 1);
+    $rawHeaders = $http_response_header ?? [];
+    if ($raw === false || !is_array($rawHeaders) || $rawHeaders === []) {
+        $message = error_get_last()['message'] ?? 'stream request failed';
+        return ['status' => 0, 'body' => '', 'error' => $message];
     }
-    $raw = curl_exec($ch);
-    if ($raw === false) {
-        $err = curl_error($ch);
-        curl_close($ch);
-        return ['status' => 0, 'body' => '', 'error' => $err !== '' ? $err : 'curl request failed'];
+    $status = 0;
+    if (preg_match('#^HTTP/\S+\s+(\d+)#', (string)$rawHeaders[0], $m) === 1) {
+        $status = (int)$m[1];
     }
-    $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    curl_close($ch);
     return ['status' => $status, 'body' => substr((string)$raw, 0, SZ_OIDC_MAX_RESPONSE), 'error' => ''];
 }
 
